@@ -30,7 +30,8 @@ impl Payload {
         }
 
         let mut vpairs: Vec<(u32, u64)> = vmap.into_iter().collect();
-        vpairs.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        // Deterministic order: count desc, then id asc (stable tie-break).
+        vpairs.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         self.video_ids = vpairs.iter().map(|(id, _)| *id).collect();
         self.video_counts = vpairs.iter().map(|(_, c)| *c as u32).collect();
     }

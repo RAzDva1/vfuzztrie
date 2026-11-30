@@ -55,7 +55,7 @@ def test_min_score_one_returns_empty_or_exact_negative(prefix_search: PrefixSear
 def test_min_score_none_backward_compatible_positive(prefix_search: PrefixSearch):
     """Positive test: min_score=None behaves identically to the original hardcoded 0.01."""
     results_none = prefix_search.fuzzy_match_video("э", 1, None, None, None)
-    results_explicit = prefix_search.fuzzy_match_video("э", 1, None, None, 0.001)
+    results_explicit = prefix_search.fuzzy_match_video("э", 1, None, None, 0.01)
     assert results_none == results_explicit
 
 
