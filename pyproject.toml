@@ -19,7 +19,7 @@ build-backend = "maturin"
 manifest-path = "rust/Cargo.toml"
 python-source = "python"
 module-name = "vfuzztrie._vfuzztrie"
-features = ["pyo3/extension-module"]
+features = ["python", "pyo3/extension-module"]
 
 [dependency-groups]
 dev = [
