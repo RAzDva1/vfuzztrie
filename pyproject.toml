@@ -1,9 +1,7 @@
 [project]
 name = "vfuzztrie"
 description = "Fuzzy prefix search implementation for Rust and Python."
-# PyO3 0.25 supports CPython through 3.14. maturin --find-interpreter
-# honors this bound and skips 3.15 inside manylinux images.
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python"

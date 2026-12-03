@@ -301,7 +301,7 @@ impl PrefixSearch {
         py: Python,
         node_shifts: Vec<u32>,
         child_labels: Vec<String>,
-        payloads: Vec<Option<PyObject>>,
+        payloads: Vec<Option<Py<PyAny>>>,
         child_transitions: Vec<u32>,
         video_index: Vec<Vec<u8>>,
         video_top_n: usize,
@@ -310,7 +310,7 @@ impl PrefixSearch {
         for opt in payloads {
             if let Some(obj) = opt {
                 let any = obj.bind(py);
-                let tup = any.downcast::<pyo3::types::PyTuple>()?;
+                let tup = any.cast::<pyo3::types::PyTuple>()?;
                 rust_payloads.push(Some(payload_from_py(&tup)?));
             } else {
                 rust_payloads.push(None);
