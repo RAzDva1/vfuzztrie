@@ -6,10 +6,10 @@ Fuzzy prefix search for Rust and Python. The crate has two searches.
 
 `PrefixSearch` (Rust: `Trie`) searches video and channel ids.
 
-The caller builds the tree and packs arrays: node shifts, child labels,
-payloads, transitions, and an id table. A payload is a prefix size plus the
-top video or channel ids and their counts. The library does not build this
-tree from raw titles.
+`from_rows` takes `(query, id, count)` rows, indexes ids, sums counts, and
+builds the tree. `from_keys` takes prepared `(query, prefix_size, ids, counts)`
+when the caller already ranked ids or keeps a `prefix_size` that is not the
+sum of counts. Packed arrays (`from_internal_data_v2`) stay available.
 
 Search walks the packed tree with a configurable edit distance. `fuzzy_match`
 returns matching prefixes. `fuzzy_match_video` scores ids from the payloads
@@ -39,7 +39,7 @@ Use this index when the result is a ranked text row, not a video id.
 
 | | PrefixSearch | RowSearch |
 |---|---|---|
-| Input | packed tree arrays | prepared rows and keys |
+| Input | query rows or prepared payloads | prepared rows and keys |
 | Result | prefixes or scored ids | ranked rows |
 | Distance | caller-chosen `max_dist` | caller-chosen `max_dist` |
 | Bytes | packed `Trie` | whole index |

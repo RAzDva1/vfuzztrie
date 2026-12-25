@@ -1,9 +1,10 @@
 //! vfuzztrie: two prefix searches for Rust and Python.
 //!
 //! [`Trie`] (`PrefixSearch` in Python) is a fuzzy index over video and channel
-//! ids. The caller builds the tree and packs arrays. Search walks that tree
+//! ids. [`Trie::from_rows`] builds the tree from `(query, id, count)` rows.
+//! [`Trie::from_keys`] builds it from prepared payloads. Search walks that tree
 //! with a configurable edit distance and scores ids from node payloads.
-//! Python `PrefixSearch.to_bytes` serializes that packed [`Trie`].
+//! [`Trie::to_bytes`] / [`Trie::from_bytes`] serialize the packed tree.
 //!
 //! [`RowSearch`] is a prefix index over prepared text rows. The library
 //! builds the tree from each row's `keys`, stores ranked postings, serializes
@@ -292,8 +293,9 @@ fn payload_from_py(tup: &pyo3::Bound<'_, pyo3::types::PyTuple>) -> PyResult<Payl
 
 /// Fuzzy prefix index over video and channel ids.
 ///
-/// Build it from packed arrays (`from_internal_data_v2`). Search returns
-/// matching prefixes or scored ids. This is not [`RowSearch`].
+/// `from_rows` builds the tree from `(query, id, count)` rows. `from_keys`
+/// builds it from prepared payloads. Search returns matching prefixes or
+/// scored ids. This is not [`RowSearch`].
 #[cfg(feature = "python")]
 #[pyclass]
 #[derive(Clone)]
@@ -343,6 +345,20 @@ impl PrefixSearch {
         )
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
 
+        Ok(Self { trie })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (rows, top_n = 25))]
+    pub fn from_rows(rows: Vec<crate::prefix::build::PrefixRow>, top_n: usize) -> PyResult<Self> {
+        let trie = Trie::from_rows(rows, top_n).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { trie })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (keys, top_n = 25))]
+    pub fn from_keys(keys: Vec<crate::prefix::build::PrefixKey>, top_n: usize) -> PyResult<Self> {
+        let trie = Trie::from_keys(keys, top_n).map_err(pyo3::exceptions::PyValueError::new_err)?;
         Ok(Self { trie })
     }
 
