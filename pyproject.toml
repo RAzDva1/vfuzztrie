@@ -8,7 +8,7 @@ classifiers = [
 ]
 dynamic = ["version"]
 dependencies = [
-    "fastuuid>=0.14.0",
+    "fastuuid>=0.13.5",
 ]
 
 [build-system]
