@@ -1,16 +1,29 @@
-//! vfuzztrie: fuzzy prefix search over video and channel ids.
+//! vfuzztrie: two prefix searches for Rust and Python.
+//!
+//! [`Trie`] (`PrefixSearch` in Python) is a fuzzy index over video and channel
+//! ids. [`Trie::from_rows`] builds the tree from `(query, id, count)` rows.
+//! [`Trie::from_keys`] builds it from prepared payloads. Search walks that tree
+//! with a configurable edit distance and scores ids from node payloads.
+//! [`Trie::to_bytes`] / [`Trie::from_bytes`] serialize the packed tree.
+//!
+//! [`RowSearch`] is a prefix index over prepared text rows. The library
+//! builds the tree from each row's `keys`, stores ranked postings, serializes
+//! the whole index, and returns unique rows. Search takes a caller-chosen
+//! edit distance. It does not score video ids.
 //!
 //! The pure-Rust core ([`Trie`], [`Payload`], [`fuzzy_match`],
-//! [`fuzzy_match_video`], [`trie_from_internal_data`]) works without Python.
+//! [`fuzzy_match_video`], [`trie_from_internal_data`], [`RowSearch`]) works without Python.
 //! The PyO3 bindings are behind the `python` feature (enabled by default) and
 //! expose the same API to Python as the `vfuzztrie` package.
 
 pub mod payload;
 pub mod prefix;
+pub mod row_search;
 
 pub use payload::Payload;
-pub use prefix::matcher::{MatchResult, NodeMatch, fuzzy_match, fuzzy_match_nodes};
+pub use prefix::matcher::{fuzzy_match, fuzzy_match_nodes, MatchResult, NodeMatch};
 pub use prefix::trie::{IdMode, Trie};
+pub use row_search::{Hit, Row, RowSearch};
 
 /// Build a [`Trie`] from the packed arrays produced by the index builder and
 /// propagate payloads up the tree.
@@ -278,6 +291,11 @@ fn payload_from_py(tup: &pyo3::Bound<'_, pyo3::types::PyTuple>) -> PyResult<Payl
     })
 }
 
+/// Fuzzy prefix index over video and channel ids.
+///
+/// `from_rows` builds the tree from `(query, id, count)` rows. `from_keys`
+/// builds it from prepared payloads. Search returns matching prefixes or
+/// scored ids. This is not [`RowSearch`].
 #[cfg(feature = "python")]
 #[pyclass]
 #[derive(Clone)]
@@ -330,6 +348,20 @@ impl PrefixSearch {
         Ok(Self { trie })
     }
 
+    #[staticmethod]
+    #[pyo3(signature = (rows, top_n = 25))]
+    pub fn from_rows(rows: Vec<crate::prefix::build::PrefixRow>, top_n: usize) -> PyResult<Self> {
+        let trie = Trie::from_rows(rows, top_n).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { trie })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (keys, top_n = 25))]
+    pub fn from_keys(keys: Vec<crate::prefix::build::PrefixKey>, top_n: usize) -> PyResult<Self> {
+        let trie = Trie::from_keys(keys, top_n).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { trie })
+    }
+
     pub fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<pyo3::Bound<'py, PyBytes>> {
         let cfg = bincode::config::standard();
         let data = bincode::encode_to_vec(&self.trie, cfg)
@@ -348,7 +380,12 @@ impl PrefixSearch {
 
     #[pyo3(signature = (term, max_dist = 1, limit = None))]
     #[pyo3(text_signature = "(term, max_dist=1, limit=None)")]
-    pub fn fuzzy_match(&self, term: &str, max_dist: u32, limit: Option<usize>) -> Vec<(String, i32, u32)> {
+    pub fn fuzzy_match(
+        &self,
+        term: &str,
+        max_dist: u32,
+        limit: Option<usize>,
+    ) -> Vec<(String, i32, u32)> {
         let matches = fuzzy_match(&self.trie, term, max_dist, limit);
         matches
             .into_iter()
@@ -360,7 +397,9 @@ impl PrefixSearch {
     }
 
     #[pyo3(signature = (term, max_dist = 1, limit = None, include_prefix_nodes = None, min_score = None))]
-    #[pyo3(text_signature = "(term, max_dist=1, limit=None, include_prefix_nodes=None, min_score=None)")]
+    #[pyo3(
+        text_signature = "(term, max_dist=1, limit=None, include_prefix_nodes=None, min_score=None)"
+    )]
     pub fn fuzzy_match_video(
         &self,
         term: &str,
@@ -369,7 +408,74 @@ impl PrefixSearch {
         include_prefix_nodes: Option<bool>,
         min_score: Option<f64>,
     ) -> Vec<(String, f64)> {
-        fuzzy_match_video(&self.trie, term, max_dist, limit, include_prefix_nodes, min_score)
+        fuzzy_match_video(
+            &self.trie,
+            term,
+            max_dist,
+            limit,
+            include_prefix_nodes,
+            min_score,
+        )
+    }
+}
+
+/// Prefix index over prepared text rows.
+///
+/// `from_rows` builds the tree from keys. `search` returns ranked rows and
+/// takes `max_dist`. This is not [`PrefixSearch`].
+#[cfg(feature = "python")]
+#[pyclass(name = "RowSearch")]
+#[derive(Clone)]
+pub struct PyRowSearch {
+    inner: RowSearch,
+}
+
+#[cfg(feature = "python")]
+#[pymethods]
+impl PyRowSearch {
+    #[staticmethod]
+    pub fn from_rows(rows: Vec<(String, String, String, i64, Vec<String>)>) -> PyResult<Self> {
+        let rows = rows
+            .into_iter()
+            .map(|(uuid, content_id, text, counter, keys)| Row {
+                uuid,
+                content_id,
+                text,
+                counter,
+                keys,
+            })
+            .collect();
+        let inner = RowSearch::from_rows(rows).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { inner })
+    }
+
+    pub fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<pyo3::Bound<'py, PyBytes>> {
+        let data = self
+            .inner
+            .to_bytes()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(PyBytes::new(py, &data))
+    }
+
+    #[staticmethod]
+    pub fn from_bytes(bytes: pyo3::Bound<'_, PyBytes>) -> PyResult<Self> {
+        let inner = RowSearch::from_bytes(bytes.as_bytes())
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { inner })
+    }
+
+    #[pyo3(signature = (query, limit = 25, max_dist = 1))]
+    pub fn search(
+        &self,
+        query: &str,
+        limit: usize,
+        max_dist: u32,
+    ) -> Vec<(String, String, String, i64)> {
+        self.inner
+            .search(query, limit, max_dist)
+            .into_iter()
+            .map(|hit| (hit.uuid, hit.content_id, hit.text, hit.counter))
+            .collect()
     }
 }
 
@@ -377,5 +483,6 @@ impl PrefixSearch {
 #[pymodule]
 fn _vfuzztrie(py: Python, m: &pyo3::Bound<pyo3::types::PyModule>) -> PyResult<()> {
     m.add("PrefixSearch", py.get_type::<PrefixSearch>())?;
+    m.add("RowSearch", py.get_type::<PyRowSearch>())?;
     Ok(())
 }
