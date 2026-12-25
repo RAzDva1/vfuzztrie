@@ -8,6 +8,11 @@ pub enum IdMode {
     Int32,
 }
 
+/// Packed prefix tree over video or channel ids.
+///
+/// Callers fill the arrays, then [`crate::fuzzy_match`] walks the tree with a
+/// configurable edit distance. Node [`crate::Payload`] values hold scored ids.
+/// This is not [`crate::RowSearch`], which builds itself from text rows.
 #[derive(Debug, Clone, Encode, Decode)]
 pub struct Trie {
     pub node_shifts: Vec<u32>,
